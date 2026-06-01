@@ -1,0 +1,25 @@
+{
+  "name": "ui-audit-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Desktop UI/UX audit app with a replaceable model provider layer.",
+  "main": "electron/main.js",
+  "workspaces": [
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently -k \"npm run backend\" \"npm run frontend\" \"npm run electron:dev\"",
+    "backend": "python -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000",
+    "frontend": "cd frontend && vite --host 127.0.0.1 --port 5173",
+    "electron": "npm run electron:dev",
+    "electron:dev": "wait-on http-get://127.0.0.1:5173 http-get://127.0.0.1:8000/api/health && node electron/launch.js dev",
+    "build": "cd frontend && vite build",
+    "start:prod": "npm run build && node electron/launch.js prod"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "cross-env": "^7.0.3",
+    "electron": "^39.8.5",
+    "wait-on": "^8.0.1"
+  }
+}
