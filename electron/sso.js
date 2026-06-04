@@ -1,13 +1,22 @@
-const { ipcMain, shell } = require("electron");
-const http = require("http");
+const { ipcMain, net, shell } = require("electron");
 
 const LOGIN_BASE_URL =
   process.env.FORGIE_SSO_LOGIN_URL ||
   "https://dev.packagepreparationprocess.mer.pwc.com/code-generation";
-const TIMEOUT_MS = Number(process.env.FORGIE_SSO_TIMEOUT_MS || 5 * 60 * 1000);
+const TOKEN_BASE_URL =
+  process.env.FORGIE_SSO_TOKEN_URL || `${LOGIN_BASE_URL}/api/token`;
+const AUTH_CHECK_URL =
+  process.env.FORGIE_SSO_AUTH_CHECK_URL || `${LOGIN_BASE_URL}/api/auth-check`;
+const USER_LOGIN_STATE_ID =
+  process.env.FORGIE_USER_LOGIN_STATE_ID ||
+  "199b164e-8d42-fsbfehb3h6-ssasa";
+const LOGIN_HASH = process.env.FORGIE_SSO_HASH || "";
+const POLL_INTERVAL_MS = Number(process.env.FORGIE_SSO_POLL_INTERVAL_MS || 2000);
+const POLL_TIMEOUT_MS = Number(process.env.FORGIE_SSO_TIMEOUT_MS || 5 * 60 * 1000);
+const REQUEST_TIMEOUT_MS = Number(process.env.FORGIE_SSO_REQUEST_TIMEOUT_MS || 10 * 1000);
 
 let token;
-let activeServer;
+let activeLoginPromise;
 
 function decodeExpiration(value) {
   try {
@@ -25,82 +34,75 @@ function isExpired(value) {
   return expiration !== undefined && Date.now() >= expiration;
 }
 
-function startCallbackServer() {
-  return new Promise((resolveSetup, rejectSetup) => {
-    let resolveToken;
-    let rejectToken;
-    const tokenPromise = new Promise((resolve, reject) => {
-      resolveToken = resolve;
-      rejectToken = reject;
+function buildStateUrl(baseUrl) {
+  const url = new URL(baseUrl);
+  url.searchParams.set("userLoginStateId", USER_LOGIN_STATE_ID);
+  if (LOGIN_HASH) url.searchParams.set("hash", LOGIN_HASH);
+  return url.toString();
+}
+
+function sleep(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function checkToken(value) {
+  try {
+    const response = await net.fetch(AUTH_CHECK_URL, {
+      headers: { Authorization: `Bearer ${value}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
 
-    const server = http.createServer((request, response) => {
-      const url = new URL(request.url || "/", "http://127.0.0.1");
-      if (url.pathname !== "/provider/sso/callback") {
-        response.writeHead(404, { "Content-Type": "text/plain" });
-        response.end("Not found");
-        return;
-      }
+async function pollForToken() {
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  const tokenUrl = buildStateUrl(TOKEN_BASE_URL);
 
-      const accessToken = url.searchParams.get("token");
-      const idToken = url.searchParams.get("idToken");
-      const receivedToken = idToken && idToken !== "null" ? idToken : accessToken;
+  while (Date.now() < deadline) {
+    await sleep(POLL_INTERVAL_MS);
 
-      if (!receivedToken) {
-        response.writeHead(400, { "Content-Type": "text/plain" });
-        response.end("Missing token");
-        rejectToken(new Error("SSO callback received no token."));
-        return;
-      }
-
-      response.writeHead(200, { "Content-Type": "text/html" });
-      response.end(`<!doctype html>
-<html><head><title>Login successful</title></head>
-<body style="font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0">
-  <div style="text-align:center"><h2>Login successful</h2><p>You can close this tab and return to UI Audit Agent.</p></div>
-</body></html>`);
-      resolveToken(receivedToken);
-    });
-
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      resolveSetup({
-        port: address.port,
-        waitForToken: () => tokenPromise,
-        shutdown: () => {
-          try {
-            server.close();
-          } catch {
-            // The callback server may already be closed.
-          }
-        }
+    try {
+      const response = await net.fetch(tokenUrl, {
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
       });
-    });
-    server.on("error", rejectSetup);
-  });
+      if (!response.ok) continue;
+
+      const data = await response.json().catch(() => undefined);
+      const picked = data?.idToken ?? data?.token;
+      if (typeof picked === "string" && picked) return picked;
+    } catch {
+      // Keep polling until the timeout so temporary network failures can recover.
+    }
+  }
+
+  throw new Error(
+    "SSO login timed out. The token endpoint did not return an idToken or token within 5 minutes."
+  );
+}
+
+async function login() {
+  if (token && !isExpired(token) && (await checkToken(token))) {
+    return { token, url: buildStateUrl(LOGIN_BASE_URL) };
+  }
+  token = undefined;
+
+  const loginUrl = buildStateUrl(LOGIN_BASE_URL);
+  await shell.openExternal(loginUrl);
+  token = await pollForToken();
+  return { token, url: loginUrl };
 }
 
 function setupSsoHandlers() {
   ipcMain.handle("sso:login", async () => {
-    if (token && !isExpired(token)) return { token };
-
-    activeServer?.();
-    const { port, waitForToken, shutdown } = await startCallbackServer();
-    activeServer = shutdown;
-    await shell.openExternal(`${LOGIN_BASE_URL}?callbackPort=${port}`);
-
-    try {
-      token = await Promise.race([
-        waitForToken(),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("SSO login timed out after 5 minutes.")), TIMEOUT_MS)
-        )
-      ]);
-      return { token };
-    } finally {
-      shutdown();
-      activeServer = undefined;
+    if (!activeLoginPromise) {
+      activeLoginPromise = login().finally(() => {
+        activeLoginPromise = undefined;
+      });
     }
+    return activeLoginPromise;
   });
 
   ipcMain.handle("sso:resolve-token", () => {
@@ -114,15 +116,12 @@ function setupSsoHandlers() {
 
   ipcMain.handle("sso:logout", () => {
     token = undefined;
-    activeServer?.();
-    activeServer = undefined;
   });
 }
 
 function stopSso() {
-  activeServer?.();
-  activeServer = undefined;
   token = undefined;
+  activeLoginPromise = undefined;
 }
 
 module.exports = { setupSsoHandlers, stopSso };

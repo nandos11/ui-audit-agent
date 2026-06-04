@@ -3,6 +3,11 @@ const path = require("path");
 const electronPath = require("electron");
 
 const mode = process.argv[2] || "prod";
+try {
+  process.loadEnvFile(path.join(__dirname, "..", ".env"));
+} catch {
+  // The app can run with defaults when no local .env file exists.
+}
 const env = { ...process.env };
 
 delete env.ELECTRON_RUN_AS_NODE;

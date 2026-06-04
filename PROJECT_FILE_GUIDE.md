@@ -20,11 +20,12 @@ The application has four main layers:
 ### Forgie SSO And Audit Flow
 
 ```text
-User selects Connect PwC SSO
+Electron frontend starts
 -> frontend/src/components/ForgieConnection.jsx
 -> electron/preload.js
--> electron/sso.js opens the PwC login URL
--> loopback callback returns idToken or token
+-> electron/sso.js automatically opens the PwC login URL with userLoginStateId
+-> electron/sso.js polls /api/token with the same userLoginStateId
+-> token endpoint returns idToken or token
 -> POST /api/forgie/session stores it in FastAPI process memory
 -> ForgieProvider sends Bearer-authenticated /chat/completions requests
 ```
@@ -71,6 +72,10 @@ Important settings:
 - `FORGIE_PROXY_URL`: base URL for the OpenAI-compatible Forgie proxy.
 - `FORGIE_MODEL`: model name sent to the proxy.
 - `FORGIE_SSO_LOGIN_URL`: browser SSO entry point used by Electron.
+- `FORGIE_SSO_TOKEN_URL`: endpoint Electron polls after opening the browser.
+- `FORGIE_SSO_AUTH_CHECK_URL`: validates an existing token before reuse.
+- `FORGIE_USER_LOGIN_STATE_ID`: state identifier added to login and token URLs.
+- `FORGIE_SSO_HASH`: optional hash supplied by the SSO service.
 - `LOCAL_TRANSFORMERS_MODEL`: selects the local model.
 - `LOCAL_TRANSFORMERS_TORCH_DTYPE`: controls local model precision.
 
@@ -127,7 +132,8 @@ the desktop app exits.
 
 Starts Electron safely. It removes `ELECTRON_RUN_AS_NODE`, which can prevent
 Electron from opening correctly on some Windows machines. It also sets the
-development frontend URL when running in dev mode.
+development frontend URL when running in dev mode and loads root `.env` values
+before launching Electron.
 
 ### `electron/preload.js`
 
@@ -137,9 +143,11 @@ without giving the frontend direct Node.js access.
 
 ### `electron/sso.js`
 
-Implements the PwC browser SSO flow. It opens the configured login URL, listens
-on a random `127.0.0.1` callback port, prefers the returned `idToken`, falls back
-to `token`, checks JWT expiry, and keeps the token only in Electron memory.
+Implements the PwC browser SSO flow. It opens the configured login URL with
+`userLoginStateId` and an optional `hash`, polls the deployed `/api/token`
+endpoint every two seconds, prefers `idToken`, falls back to `token`, validates
+reused tokens through `/api/auth-check`, checks JWT expiry, and keeps the token
+only in Electron memory.
 
 ## Backend Application
 
@@ -399,9 +407,11 @@ Market Research, UI Design, and Design Assistant are marked as coming soon.
 
 ### `frontend/src/components/ForgieConnection.jsx`
 
-Shows Forgie connection status in the sidebar. In Electron it starts PwC SSO,
-sends the returned token to FastAPI process memory, restores the session after
-frontend reloads, and disconnects both Electron and FastAPI sessions.
+Shows Forgie connection status in the sidebar. In Electron it starts PwC SSO
+automatically when the frontend loads, sends the returned token to FastAPI
+process memory, restores the session after frontend reloads, and disconnects
+both Electron and FastAPI sessions. The button can retry a failed automatic
+login.
 
 ### `frontend/src/components/UploadPanel.jsx`
 

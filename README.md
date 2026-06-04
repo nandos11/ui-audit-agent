@@ -104,13 +104,17 @@ Without `HUGGINGFACE_API_KEY`, the backend returns a realistic mock audit result
 
 ## PwC Forgie Connection
 
-Run the Electron desktop app and use **Connect PwC SSO** in the sidebar. The app:
+Run the Electron desktop app. PwC SSO starts automatically when the frontend
+loads. The sidebar button remains available to retry a failed login or disconnect.
+The app:
 
-1. Opens `https://dev.packagepreparationprocess.mer.pwc.com/code-generation` in the system browser with a temporary callback port.
-2. Receives the SSO callback on `127.0.0.1`.
-3. Keeps the returned token only in Electron and FastAPI process memory.
-4. Selects `MODEL_PROVIDER=forgie` for the running backend session.
-5. Sends audit requests to `https://dev.packagepreparationprocess.mer.pwc.com/forgie-dev/proxy/chat/completions`.
+1. Opens `https://dev.packagepreparationprocess.mer.pwc.com/code-generation?userLoginStateId=<configured-state-id>` in the system browser.
+2. Polls `/code-generation/api/token` every two seconds using the same `userLoginStateId`.
+3. Prefers the returned `idToken` and falls back to `token`.
+4. Checks an existing in-memory token through `/code-generation/api/auth-check` before reusing it.
+5. Keeps the returned token only in Electron and FastAPI process memory.
+6. Selects `MODEL_PROVIDER=forgie` for the running backend session.
+7. Sends audit requests to `https://dev.packagepreparationprocess.mer.pwc.com/forgie-dev/proxy/chat/completions`.
 
 The proxy request uses `Authorization: Bearer <SSO token>`. Screenshots are sent using the standard OpenAI `image_url` data-URL content format. If the configured Forgie model or proxy does not support image input, the app returns a clear error instead of mock audit data.
 
@@ -120,9 +124,18 @@ Relevant optional settings:
 FORGIE_PROXY_URL=https://dev.packagepreparationprocess.mer.pwc.com/forgie-dev/proxy
 FORGIE_MODEL=azure.gpt-5.5
 FORGIE_SSO_LOGIN_URL=https://dev.packagepreparationprocess.mer.pwc.com/code-generation
+FORGIE_SSO_TOKEN_URL=https://dev.packagepreparationprocess.mer.pwc.com/code-generation/api/token
+FORGIE_SSO_AUTH_CHECK_URL=https://dev.packagepreparationprocess.mer.pwc.com/code-generation/api/auth-check
+FORGIE_USER_LOGIN_STATE_ID=199b164e-8d42-fsbfehb3h6-ssasa
+FORGIE_SSO_HASH=
 FORGIE_TIMEOUT_SECONDS=120
 FORGIE_AUTO_SELECT_ON_LOGIN=true
 ```
+
+Electron loads these values from the root `.env` through `electron/launch.js`.
+When the login service requires a `hash`, place the supplied value in
+`FORGIE_SSO_HASH`; the app adds it to the login and token-poll URLs. Do not
+invent a hash because it must match the login service.
 
 For non-desktop development only, `FORGIE_ID_TOKEN` or `CUSTOM_LLM_API_KEY` can provide a token through the backend environment. Do not commit either value.
 

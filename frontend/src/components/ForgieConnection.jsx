@@ -16,19 +16,24 @@ export default function ForgieConnection() {
   useEffect(() => {
     let active = true;
 
-    async function restoreConnection() {
+    async function restoreAndConnect() {
+      setIsWorking(desktopSsoAvailable);
       try {
-        const token = await window.uiAuditAgent?.ssoResolveToken?.();
-        const nextStatus = token
-          ? await connectForgieSession(token)
-          : await getForgieStatus();
+        let token = await window.uiAuditAgent?.ssoResolveToken?.();
+        if (!token && desktopSsoAvailable) {
+          const result = await window.uiAuditAgent.ssoLogin();
+          token = result.token;
+        }
+        const nextStatus = token ? await connectForgieSession(token) : await getForgieStatus();
         if (active) setStatus(nextStatus);
       } catch (nextError) {
-        if (active) setError(nextError.message || "Unable to check the Forgie connection.");
+        if (active) setError(nextError.message || "Automatic PwC SSO login did not complete.");
+      } finally {
+        if (active) setIsWorking(false);
       }
     }
 
-    restoreConnection();
+    restoreAndConnect();
     async function handleRejectedSession() {
       try {
         await window.uiAuditAgent?.ssoLogout?.();
