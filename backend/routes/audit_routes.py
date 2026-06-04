@@ -2,9 +2,16 @@ from io import BytesIO
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
+from backend.services.forgie_session import (
+    clear_forgie_token,
+    get_forgie_status,
+    set_forgie_token,
+)
 from backend.services.figma_client import fetch_figma_screen
 from backend.services.figma_parser import FigmaParseError, parse_figma_json, summarize_figma_data
+from backend.services.model_providers.base_provider import ProviderRequestError
 from backend.services.rules_document import (
     RulesDocumentError,
     build_rules_template,
@@ -20,9 +27,33 @@ from backend.utils.file_utils import (
 router = APIRouter(prefix="/api", tags=["audit"])
 
 
+class ForgieSessionRequest(BaseModel):
+    token: str
+
+
 @router.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "service": "UI Audit Agent API"}
+
+
+@router.get("/forgie/session")
+def forgie_session_status() -> dict:
+    return get_forgie_status()
+
+
+@router.post("/forgie/session")
+def connect_forgie_session(request: ForgieSessionRequest) -> dict:
+    try:
+        set_forgie_token(request.token)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return get_forgie_status()
+
+
+@router.delete("/forgie/session")
+def disconnect_forgie_session() -> dict:
+    clear_forgie_token()
+    return get_forgie_status()
 
 
 @router.post("/audit-ui")
@@ -78,6 +109,8 @@ def audit_ui(
             return agent.audit_metadata(metadata, rules_text)
         finally:
             temp_dir.cleanup()
+    except ProviderRequestError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except (FigmaParseError, RulesDocumentError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:

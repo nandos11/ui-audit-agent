@@ -1,5 +1,6 @@
 const { app, BrowserWindow, shell } = require("electron");
 const path = require("path");
+const { setupSsoHandlers, stopSso } = require("./sso");
 
 const isDev = Boolean(process.env.ELECTRON_RENDERER_URL);
 
@@ -34,6 +35,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  setupSsoHandlers();
   createWindow();
 
   app.on("activate", () => {
@@ -42,5 +44,8 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  if (process.platform !== "darwin") {
+    stopSso();
+    app.quit();
+  }
 });

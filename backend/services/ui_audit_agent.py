@@ -6,6 +6,7 @@ from typing import Any, Dict
 from pydantic import ValidationError
 
 from backend.models.audit_schema import AgentMetadata, AuditResult, ProviderMetadata
+from backend.services.model_providers.base_provider import ProviderRequestError
 from backend.services.model_providers.provider_factory import get_model_provider
 
 
@@ -83,6 +84,8 @@ class UIAuditAgent:
                 provider_response = provider.analyze_ui_metadata(metadata, prompt)
             else:
                 raise ValueError("No valid UI input was provided for audit.")
+        except ProviderRequestError:
+            raise
         except Exception as exc:
             return self._mock_result(
                 input_type=input_type,

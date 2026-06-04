@@ -2,7 +2,7 @@
 
 UI Audit Agent is the first working module in a broader UI/UX team workspace. The workspace home is designed to grow into UI Audit, Market Research, UI Design, and Design Assistant workflows. UI Audit currently reviews screenshots, Figma screen links, or Figma-exported JSON against default UX criteria and optional team rules.
 
-Hugging Face is used only as a temporary demo provider. The app is structured so the model provider can later be switched to Forgie Core without rewriting the frontend, Electron app, upload flow, audit schema, or API routes.
+The app supports PwC Forgie through desktop SSO and its OpenAI-compatible chat proxy. Hugging Face and a small local Transformers model remain available for development.
 
 ## Architecture
 
@@ -11,20 +11,9 @@ The app has four replaceable layers:
 1. Desktop UI Layer: Electron and React handle upload, preview, loading, errors, report display, and export.
 2. API Layer: FastAPI accepts uploaded files and returns structured audit JSON. It does not depend on Electron.
 3. Agent Logic Layer: `backend/services/ui_audit_agent.py` builds the audit prompt, normalizes model output, validates the schema, and calls only the generic provider factory.
-4. Model Provider Layer: `BaseModelProvider` defines the contract. `HuggingFaceProvider` is temporary. `ForgieProvider` is a placeholder for the future real integration.
+4. Model Provider Layer: `BaseModelProvider` defines the contract. `ForgieProvider` calls the PwC chat proxy, while Hugging Face and local Transformers are development alternatives.
 
-Current demo flow:
-
-```text
-User
--> Electron Desktop App
--> UI Audit Agent API
--> UI Audit Agent Logic
--> Hugging Face Provider
--> Audit Report
-```
-
-Future Forgie flow:
+Forgie flow:
 
 ```text
 User
@@ -32,9 +21,7 @@ User
 -> UI Audit Agent API
 -> UI Audit Agent Logic
 -> Forgie Provider
--> Forgie Core
--> Forgie Backend
--> Shared LLM Services / LLM
+-> PwC Forgie Chat Proxy
 -> Audit Report
 ```
 
@@ -42,9 +29,9 @@ User
 
 Provider files live in `backend/services/model_providers/`:
 
-- `base_provider.py`: defines `BaseModelProvider` with `analyze_ui_screenshot` and `analyze_ui_metadata`.
+- `base_provider.py`: defines `BaseModelProvider`, its two audit methods, and actionable provider error types.
 - `huggingface_provider.py`: temporary provider for the standalone demo. Reads `HUGGINGFACE_API_KEY` and `HUGGINGFACE_MODEL`.
-- `forgie_provider.py`: placeholder for future Forgie Core/Forgie Backend calls.
+- `forgie_provider.py`: sends Bearer-authenticated OpenAI-compatible requests to the Forgie `/chat/completions` endpoint.
 - `provider_factory.py`: reads `MODEL_PROVIDER` and returns the selected provider. Defaults to `huggingface`.
 
 The audit agent uses:
@@ -115,6 +102,30 @@ FIGMA_ACCESS_TOKEN=your_figma_personal_access_token
 
 Without `HUGGINGFACE_API_KEY`, the backend returns a realistic mock audit result and sets `mock_mode: true`.
 
+## PwC Forgie Connection
+
+Run the Electron desktop app and use **Connect PwC SSO** in the sidebar. The app:
+
+1. Opens `https://dev.packagepreparationprocess.mer.pwc.com/code-generation` in the system browser with a temporary callback port.
+2. Receives the SSO callback on `127.0.0.1`.
+3. Keeps the returned token only in Electron and FastAPI process memory.
+4. Selects `MODEL_PROVIDER=forgie` for the running backend session.
+5. Sends audit requests to `https://dev.packagepreparationprocess.mer.pwc.com/forgie-dev/proxy/chat/completions`.
+
+The proxy request uses `Authorization: Bearer <SSO token>`. Screenshots are sent using the standard OpenAI `image_url` data-URL content format. If the configured Forgie model or proxy does not support image input, the app returns a clear error instead of mock audit data.
+
+Relevant optional settings:
+
+```env
+FORGIE_PROXY_URL=https://dev.packagepreparationprocess.mer.pwc.com/forgie-dev/proxy
+FORGIE_MODEL=azure.gpt-5.5
+FORGIE_SSO_LOGIN_URL=https://dev.packagepreparationprocess.mer.pwc.com/code-generation
+FORGIE_TIMEOUT_SECONDS=120
+FORGIE_AUTO_SELECT_ON_LOGIN=true
+```
+
+For non-desktop development only, `FORGIE_ID_TOKEN` or `CUSTOM_LLM_API_KEY` can provide a token through the backend environment. Do not commit either value.
+
 For a real local CPU test without an API key, install the optional local-model dependencies:
 
 ```powershell
@@ -172,21 +183,13 @@ The React app can export audit results as:
 
 The Markdown export includes score, summary, strengths, weaknesses, issues, final recommendations, provider metadata, and a note when Hugging Face is the temporary provider.
 
-## Replacing Hugging Face With Forgie
+## Selecting Forgie Manually
 
-When Forgie integration is ready:
-
-1. Implement request transport in `backend/services/model_providers/forgie_provider.py`.
-2. Use `format_payload_for_forgie` to send audit input and task data to Forgie Core.
-3. Let Forgie Core handle prompt engineering, context handling, backend governance, observability, model routing, and shared LLM service access.
-4. Return a response shape that `UIAuditAgent` can normalize into `AuditResult`.
-5. Set:
+Desktop SSO selects Forgie automatically. For a backend-only run with a token supplied through the environment, set:
 
 ```bash
 MODEL_PROVIDER=forgie
 ```
-
-The frontend, Electron shell, audit API, upload logic, and report display should not need major changes.
 
 ## Backend API
 
@@ -201,5 +204,17 @@ Accepts one UI source as uploaded `file` or `figma_url`, plus an optional `.docx
 `GET /api/rules-template`
 
 Downloads the standard UI audit rules Word template.
+
+`GET /api/forgie/session`
+
+Returns Forgie connection status without exposing the token.
+
+`POST /api/forgie/session`
+
+Stores an SSO token in backend process memory and selects Forgie.
+
+`DELETE /api/forgie/session`
+
+Clears the in-memory Forgie session and restores the previous provider.
 
 The API is standalone and can later be called directly by Forgie, another service, or a different client.

@@ -1,5 +1,4 @@
 import {
-  Activity,
   ArrowLeft,
   ChevronRight,
   Gauge,
@@ -15,6 +14,7 @@ import {
 import { useMemo, useState } from "react";
 
 import AuditReport from "./components/AuditReport.jsx";
+import ForgieConnection from "./components/ForgieConnection.jsx";
 import RulesDocumentPanel from "./components/RulesDocumentPanel.jsx";
 import ScreenshotPreview from "./components/ScreenshotPreview.jsx";
 import UploadPanel from "./components/UploadPanel.jsx";
@@ -155,10 +155,7 @@ export default function App() {
         </nav>
 
         <div className="border-t border-slate-800 p-4">
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <Activity size={14} className="text-emerald-400" />
-            Forgie-ready provider layer
-          </div>
+          <ForgieConnection />
         </div>
       </aside>
 
