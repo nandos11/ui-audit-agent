@@ -7,10 +7,6 @@ const TOKEN_BASE_URL =
   process.env.FORGIE_SSO_TOKEN_URL || `${LOGIN_BASE_URL}/api/token`;
 const AUTH_CHECK_URL =
   process.env.FORGIE_SSO_AUTH_CHECK_URL || `${LOGIN_BASE_URL}/api/auth-check`;
-const USER_LOGIN_STATE_ID =
-  process.env.FORGIE_USER_LOGIN_STATE_ID ||
-  "199b164e-8d42-fsbfehb3h6-ssasa";
-const LOGIN_HASH = process.env.FORGIE_SSO_HASH || "";
 const POLL_INTERVAL_MS = Number(process.env.FORGIE_SSO_POLL_INTERVAL_MS || 2000);
 const POLL_TIMEOUT_MS = Number(process.env.FORGIE_SSO_TIMEOUT_MS || 5 * 60 * 1000);
 const REQUEST_TIMEOUT_MS = Number(process.env.FORGIE_SSO_REQUEST_TIMEOUT_MS || 10 * 1000);
@@ -34,13 +30,6 @@ function isExpired(value) {
   return expiration !== undefined && Date.now() >= expiration;
 }
 
-function buildStateUrl(baseUrl) {
-  const url = new URL(baseUrl);
-  url.searchParams.set("userLoginStateId", USER_LOGIN_STATE_ID);
-  if (LOGIN_HASH) url.searchParams.set("hash", LOGIN_HASH);
-  return url.toString();
-}
-
 function sleep(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
@@ -59,13 +48,12 @@ async function checkToken(value) {
 
 async function pollForToken() {
   const deadline = Date.now() + POLL_TIMEOUT_MS;
-  const tokenUrl = buildStateUrl(TOKEN_BASE_URL);
 
   while (Date.now() < deadline) {
     await sleep(POLL_INTERVAL_MS);
 
     try {
-      const response = await net.fetch(tokenUrl, {
+      const response = await net.fetch(TOKEN_BASE_URL, {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
       });
       if (!response.ok) continue;
@@ -85,14 +73,13 @@ async function pollForToken() {
 
 async function login() {
   if (token && !isExpired(token) && (await checkToken(token))) {
-    return { token, url: buildStateUrl(LOGIN_BASE_URL) };
+    return { token, url: LOGIN_BASE_URL };
   }
   token = undefined;
 
-  const loginUrl = buildStateUrl(LOGIN_BASE_URL);
-  await shell.openExternal(loginUrl);
+  await shell.openExternal(LOGIN_BASE_URL);
   token = await pollForToken();
-  return { token, url: loginUrl };
+  return { token, url: LOGIN_BASE_URL };
 }
 
 function setupSsoHandlers() {

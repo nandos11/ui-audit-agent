@@ -23,8 +23,9 @@ The application has four main layers:
 Electron frontend starts
 -> frontend/src/components/ForgieConnection.jsx
 -> electron/preload.js
--> electron/sso.js automatically opens the PwC login URL with userLoginStateId
--> electron/sso.js polls /api/token with the same userLoginStateId
+-> electron/sso.js automatically opens the base PwC login URL
+-> the PwC page shows its email sign-in popup and manages login state
+-> electron/sso.js polls /api/token while login completes
 -> token endpoint returns idToken or token
 -> POST /api/forgie/session stores it in FastAPI process memory
 -> ForgieProvider sends Bearer-authenticated /chat/completions requests
@@ -74,8 +75,6 @@ Important settings:
 - `FORGIE_SSO_LOGIN_URL`: browser SSO entry point used by Electron.
 - `FORGIE_SSO_TOKEN_URL`: endpoint Electron polls after opening the browser.
 - `FORGIE_SSO_AUTH_CHECK_URL`: validates an existing token before reuse.
-- `FORGIE_USER_LOGIN_STATE_ID`: state identifier added to login and token URLs.
-- `FORGIE_SSO_HASH`: optional hash supplied by the SSO service.
 - `LOCAL_TRANSFORMERS_MODEL`: selects the local model.
 - `LOCAL_TRANSFORMERS_TORCH_DTYPE`: controls local model precision.
 
@@ -143,11 +142,11 @@ without giving the frontend direct Node.js access.
 
 ### `electron/sso.js`
 
-Implements the PwC browser SSO flow. It opens the configured login URL with
-`userLoginStateId` and an optional `hash`, polls the deployed `/api/token`
-endpoint every two seconds, prefers `idToken`, falls back to `token`, validates
-reused tokens through `/api/auth-check`, checks JWT expiry, and keeps the token
-only in Electron memory.
+Implements the PwC browser SSO flow. It opens the base configured login URL so
+the page can show the PwC email sign-in popup and manage its own login state. It
+polls the deployed `/api/token` endpoint every two seconds, prefers `idToken`,
+falls back to `token`, validates reused tokens through `/api/auth-check`, checks
+JWT expiry, and keeps the token only in Electron memory.
 
 ## Backend Application
 

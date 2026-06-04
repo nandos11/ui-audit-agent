@@ -108,8 +108,8 @@ Run the Electron desktop app. PwC SSO starts automatically when the frontend
 loads. The sidebar button remains available to retry a failed login or disconnect.
 The app:
 
-1. Opens `https://dev.packagepreparationprocess.mer.pwc.com/code-generation?userLoginStateId=<configured-state-id>` in the system browser.
-2. Polls `/code-generation/api/token` every two seconds using the same `userLoginStateId`.
+1. Opens `https://dev.packagepreparationprocess.mer.pwc.com/code-generation` in the system browser so the PwC email sign-in popup can appear.
+2. Polls `/code-generation/api/token` every two seconds while the user completes login.
 3. Prefers the returned `idToken` and falls back to `token`.
 4. Checks an existing in-memory token through `/code-generation/api/auth-check` before reusing it.
 5. Keeps the returned token only in Electron and FastAPI process memory.
@@ -126,16 +126,13 @@ FORGIE_MODEL=azure.gpt-5.5
 FORGIE_SSO_LOGIN_URL=https://dev.packagepreparationprocess.mer.pwc.com/code-generation
 FORGIE_SSO_TOKEN_URL=https://dev.packagepreparationprocess.mer.pwc.com/code-generation/api/token
 FORGIE_SSO_AUTH_CHECK_URL=https://dev.packagepreparationprocess.mer.pwc.com/code-generation/api/auth-check
-FORGIE_USER_LOGIN_STATE_ID=199b164e-8d42-fsbfehb3h6-ssasa
-FORGIE_SSO_HASH=
 FORGIE_TIMEOUT_SECONDS=120
 FORGIE_AUTO_SELECT_ON_LOGIN=true
 ```
 
 Electron loads these values from the root `.env` through `electron/launch.js`.
-When the login service requires a `hash`, place the supplied value in
-`FORGIE_SSO_HASH`; the app adds it to the login and token-poll URLs. Do not
-invent a hash because it must match the login service.
+The login service creates and manages its own login state; the desktop app does
+not add a reusable `userLoginStateId` or hash to the URL.
 
 For non-desktop development only, `FORGIE_ID_TOKEN` or `CUSTOM_LLM_API_KEY` can provide a token through the backend environment. Do not commit either value.
 
