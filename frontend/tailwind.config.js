@@ -5,14 +5,14 @@ export default {
     extend: {
       colors: {
         ink: "#17202A",
-        mist: "#F5F7FA",
-        line: "#D8DEE8",
-        brand: "#0F766E",
+        mist: "#F3F5F7",
+        line: "#DCE1E7",
+        brand: "#087F5B",
         coral: "#D94F45",
         amber: "#B7791F"
       },
       boxShadow: {
-        panel: "0 16px 45px rgba(23, 32, 42, 0.10)"
+        panel: "0 8px 24px rgba(23, 32, 42, 0.07)"
       }
     }
   },

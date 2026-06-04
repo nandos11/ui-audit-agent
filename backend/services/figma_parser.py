@@ -15,6 +15,14 @@ def parse_figma_json(file_path: str) -> Dict[str, Any]:
     except json.JSONDecodeError as exc:
         raise FigmaParseError("The uploaded JSON file could not be parsed.") from exc
 
+    return summarize_figma_data(data, source_type="figma_json", file_name=path.name)
+
+
+def summarize_figma_data(
+    data: Dict[str, Any],
+    source_type: str = "figma_json",
+    file_name: str | None = None,
+) -> Dict[str, Any]:
     root = data.get("document", data)
     nodes: List[Dict[str, Any]] = []
     _walk_nodes(root, nodes, depth=0)
@@ -31,8 +39,8 @@ def parse_figma_json(file_path: str) -> Dict[str, Any]:
     ]
 
     return {
-        "source_type": "figma_json",
-        "file_name": path.name,
+        "source_type": source_type,
+        "file_name": file_name or data.get("name"),
         "node_count": len(nodes),
         "frame_names": [node.get("name") for node in frame_layers[:40] if node.get("name")],
         "text_layers": [

@@ -30,6 +30,11 @@ export default function AuditReport({ result }) {
   return (
     <div className="space-y-4">
       <MockModeNotice show={result.mock_mode} />
+      {!result.mock_mode && result.agent_metadata?.structured_output_valid === false && (
+        <section className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
+          A real local model completed this review, but its response was normalized because the small model did not return valid report JSON.
+        </section>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-[320px_1fr]">
         <ScoreCard score={result.overall_score} />
@@ -54,6 +59,9 @@ export default function AuditReport({ result }) {
               {result.provider_metadata?.temporary_provider ? " - temporary provider until Forgie integration" : ""}
             </p>
             <p className="mt-1">Future provider: {result.provider_metadata?.future_provider}</p>
+            <p className="mt-1">
+              Team rules: {result.agent_metadata?.custom_rules_applied ? "Applied" : "Default audit criteria"}
+            </p>
           </div>
         </section>
       </div>

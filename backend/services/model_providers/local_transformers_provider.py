@@ -27,12 +27,12 @@ class LocalTransformersProvider(BaseModelProvider):
         self._pipe = None
 
     def analyze_ui_screenshot(self, image_path: str, prompt: str) -> Dict[str, Any]:
-        image_uri = Path(image_path).resolve().as_uri()
+        image_source = str(Path(image_path).resolve())
         messages = [
             {
                 "role": "user",
                 "content": [
-                    {"type": "image", "url": image_uri},
+                    {"type": "image", "url": image_source},
                     {"type": "text", "text": prompt},
                 ],
             }
@@ -98,7 +98,7 @@ class LocalTransformersProvider(BaseModelProvider):
 
         kwargs: Dict[str, Any] = {
             "model": self.model,
-            "torch_dtype": self.torch_dtype,
+            "dtype": self.torch_dtype,
         }
         if self.device:
             kwargs["device"] = self.device

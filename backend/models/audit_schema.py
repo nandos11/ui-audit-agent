@@ -37,6 +37,8 @@ class AgentMetadata(BaseModel):
     input_type: str = "screenshot_or_figma"
     version: str = "1.0.0"
     future_forgie_ready: bool = True
+    custom_rules_applied: bool = False
+    structured_output_valid: bool = True
 
 
 class AuditResult(BaseModel):

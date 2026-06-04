@@ -55,33 +55,70 @@ class UIAuditAgent:
     def __init__(self) -> None:
         self.prompt = AUDIT_PROMPT
 
-    def audit_screenshot(self, image_path: str) -> Dict[str, Any]:
-        return self._audit(input_type="screenshot", image_path=image_path)
+    def audit_screenshot(self, image_path: str, rules_text: str = "") -> Dict[str, Any]:
+        return self._audit(input_type="screenshot", image_path=image_path, rules_text=rules_text)
 
-    def audit_metadata(self, metadata: Dict[str, Any]) -> Dict[str, Any]:
-        return self._audit(input_type="figma_json", metadata=metadata)
+    def audit_metadata(
+        self,
+        metadata: Dict[str, Any],
+        rules_text: str = "",
+        input_type: str = "figma_json",
+    ) -> Dict[str, Any]:
+        return self._audit(input_type=input_type, metadata=metadata, rules_text=rules_text)
 
     def _audit(
         self,
         input_type: str,
         image_path: str | None = None,
         metadata: Dict[str, Any] | None = None,
+        rules_text: str = "",
     ) -> Dict[str, Any]:
         provider = get_model_provider()
+        prompt = self._build_prompt(rules_text)
 
         try:
             if input_type == "screenshot" and image_path:
-                provider_response = provider.analyze_ui_screenshot(image_path, self.prompt)
+                provider_response = provider.analyze_ui_screenshot(image_path, prompt)
             elif metadata is not None:
-                provider_response = provider.analyze_ui_metadata(metadata, self.prompt)
+                provider_response = provider.analyze_ui_metadata(metadata, prompt)
             else:
                 raise ValueError("No valid UI input was provided for audit.")
+        except Exception as exc:
+            return self._mock_result(
+                input_type=input_type,
+                reason=str(exc),
+                custom_rules_applied=bool(rules_text),
+            ).model_dump()
 
+        try:
             parsed = self._parse_provider_response(provider_response)
-            result = self._normalize_result(parsed, input_type, provider_response, mock_mode=False)
+            result = self._normalize_result(
+                parsed,
+                input_type,
+                provider_response,
+                mock_mode=False,
+                custom_rules_applied=bool(rules_text),
+            )
             return result.model_dump()
         except Exception as exc:
-            return self._mock_result(input_type=input_type, reason=str(exc)).model_dump()
+            return self._unstructured_provider_result(
+                input_type=input_type,
+                provider_response=provider_response,
+                reason=str(exc),
+                custom_rules_applied=bool(rules_text),
+            ).model_dump()
+
+    def _build_prompt(self, rules_text: str) -> str:
+        if not rules_text:
+            return self.prompt
+        return (
+            f"{self.prompt}\n\n"
+            "CUSTOM TEAM AUDIT RULES\n"
+            "Evaluate the screen against every applicable rule below. Treat these rules as "
+            "required criteria, explicitly mention violations in issues, and prioritize them "
+            "according to the document.\n\n"
+            f"{rules_text}"
+        )
 
     def _parse_provider_response(self, response: Dict[str, Any]) -> Dict[str, Any]:
         raw = response.get("raw_response", response)
@@ -139,6 +176,7 @@ class UIAuditAgent:
         input_type: str,
         provider_response: Dict[str, Any],
         mock_mode: bool,
+        custom_rules_applied: bool = False,
     ) -> AuditResult:
         model = provider_response.get(
             "model", os.getenv("HUGGINGFACE_MODEL", "Qwen/Qwen2.5-VL-7B-Instruct")
@@ -166,6 +204,7 @@ class UIAuditAgent:
                 "input_type": input_type,
                 "version": "1.0.0",
                 "future_forgie_ready": True,
+                "custom_rules_applied": custom_rules_applied,
             },
             "mock_mode": mock_mode,
         }
@@ -173,12 +212,93 @@ class UIAuditAgent:
         try:
             return AuditResult(**payload)
         except ValidationError:
-            return self._mock_result(
+            return self._unstructured_provider_result(
                 input_type=input_type,
+                provider_response=provider_response,
                 reason="Provider response did not match the audit schema.",
+                custom_rules_applied=custom_rules_applied,
             )
 
-    def _mock_result(self, input_type: str, reason: str = "") -> AuditResult:
+    def _unstructured_provider_result(
+        self,
+        input_type: str,
+        provider_response: Dict[str, Any],
+        reason: str,
+        custom_rules_applied: bool = False,
+    ) -> AuditResult:
+        raw = provider_response.get("raw_response", provider_response)
+        if isinstance(raw, list):
+            raw_text = self._extract_text_from_list(raw)
+        elif isinstance(raw, dict):
+            raw_text = str(
+                raw.get("generated_text")
+                or raw.get("text")
+                or raw.get("content")
+                or json.dumps(raw)
+            )
+        else:
+            raw_text = str(raw)
+
+        raw_text = raw_text.strip() or "The local model returned an empty response."
+        provider_name = provider_response.get(
+            "provider", os.getenv("MODEL_PROVIDER", "local_transformers")
+        )
+        model = provider_response.get(
+            "model",
+            os.getenv("LOCAL_TRANSFORMERS_MODEL", "local model"),
+        )
+
+        return AuditResult(
+            overall_score=50,
+            summary=(
+                "Real local-model review completed, but the small model did not return the "
+                f"requested structured JSON. Its actual response is preserved in the issue below. "
+                f"Formatting reason: {reason}"
+            ),
+            strengths=[
+                "The configured local model completed a real inference pass on the supplied UI input.",
+                "The raw model observation is preserved for validation instead of being replaced with mock findings.",
+            ],
+            weaknesses=[
+                "This compact development model cannot reliably follow the full audit report schema.",
+                "The neutral score is a placeholder because the model did not provide a valid numeric score.",
+            ],
+            issues=[
+                {
+                    "category": "UX Clarity",
+                    "issue": "Raw local-model visual observation",
+                    "severity": "Medium",
+                    "explanation": raw_text[:4000],
+                    "recommendation": (
+                        "Validate this observation with the design team. Use a stronger production "
+                        "vision model when reliable scoring and structured findings are required."
+                    ),
+                }
+            ],
+            final_recommendations=[
+                "Use this small model to verify the real provider and screenshot-processing flow.",
+                "Use Forgie or a stronger vision model for production-quality audit reports.",
+            ],
+            provider_metadata=ProviderMetadata(
+                current_provider=provider_name,
+                temporary_provider=provider_name in {"huggingface", "local_transformers"},
+                future_provider="forgie",
+                model=model,
+            ),
+            agent_metadata=AgentMetadata(
+                input_type=input_type,
+                custom_rules_applied=custom_rules_applied,
+                structured_output_valid=False,
+            ),
+            mock_mode=False,
+        )
+
+    def _mock_result(
+        self,
+        input_type: str,
+        reason: str = "",
+        custom_rules_applied: bool = False,
+    ) -> AuditResult:
         model = os.getenv(
             "LOCAL_TRANSFORMERS_MODEL",
             os.getenv("HUGGINGFACE_MODEL", "Qwen/Qwen2.5-VL-7B-Instruct"),
@@ -252,6 +372,9 @@ class UIAuditAgent:
                 future_provider="forgie",
                 model=model,
             ),
-            agent_metadata=AgentMetadata(input_type=input_type),
+            agent_metadata=AgentMetadata(
+                input_type=input_type,
+                custom_rules_applied=custom_rules_applied,
+            ),
             mock_mode=True,
         )

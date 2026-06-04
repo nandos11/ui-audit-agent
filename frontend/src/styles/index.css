@@ -16,6 +16,7 @@
 
 body {
   margin: 0;
+  min-width: 320px;
 }
 
 button {
@@ -39,9 +40,53 @@ button {
 }
 
 .primary-button {
-  @apply inline-flex w-full items-center justify-center gap-2 rounded-lg bg-brand px-5 py-4 text-sm font-black text-white shadow-panel transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-400;
+  @apply inline-flex w-full items-center justify-center gap-2 rounded-md bg-brand px-5 py-4 text-sm font-black text-white shadow-panel transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-300;
 }
 
 .icon-button {
-  @apply inline-flex h-10 w-10 items-center justify-center rounded-lg border border-line bg-white text-slate-700 transition hover:border-brand hover:text-brand;
+  @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-white text-slate-700 transition hover:border-brand hover:text-brand;
+}
+
+.icon-button-dark {
+  @apply inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-white;
+}
+
+.secondary-button {
+  @apply inline-flex items-center justify-center gap-2 rounded-md border border-line bg-white px-4 py-2.5 text-sm font-bold text-slate-700 transition hover:border-brand hover:text-brand;
+}
+
+.workspace-sidebar {
+  @apply fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-slate-950 transition-transform duration-200;
+}
+
+.nav-label {
+  @apply mb-2 px-3 text-[10px] font-bold uppercase text-slate-500;
+}
+
+.nav-item {
+  @apply mb-1 flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-slate-900 hover:text-white disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent disabled:hover:text-slate-400;
+}
+
+.nav-item-active {
+  @apply bg-slate-800 text-white;
+}
+
+.module-card {
+  @apply min-h-60 rounded-lg border border-line bg-white p-5 text-left shadow-panel transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-lg disabled:cursor-default disabled:opacity-70 disabled:hover:translate-y-0 disabled:hover:border-line disabled:hover:shadow-panel;
+}
+
+.step-number {
+  @apply grid h-6 w-6 shrink-0 place-items-center rounded-full bg-slate-900 text-xs font-black text-white;
+}
+
+.source-tab {
+  @apply flex min-h-10 items-center justify-center gap-1.5 rounded px-2 py-2 text-xs font-bold text-slate-500 transition hover:text-ink;
+}
+
+.source-tab-active {
+  @apply bg-white text-ink shadow-sm;
+}
+
+.text-input {
+  @apply h-11 w-full rounded-md border border-line bg-white px-3 text-sm text-ink outline-none transition placeholder:text-slate-400 focus:border-brand focus:ring-2 focus:ring-teal-100;
 }

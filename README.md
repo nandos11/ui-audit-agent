@@ -1,6 +1,6 @@
 # UI Audit Agent
 
-UI Audit Agent is a desktop application for auditing UI/UX screens from Figma screenshots or Figma-exported JSON. It is built as an Electron desktop shell with a React dashboard and a standalone FastAPI backend.
+UI Audit Agent is the first working module in a broader UI/UX team workspace. The workspace home is designed to grow into UI Audit, Market Research, UI Design, and Design Assistant workflows. UI Audit currently reviews screenshots, Figma screen links, or Figma-exported JSON against default UX criteria and optional team rules.
 
 Hugging Face is used only as a temporary demo provider. The app is structured so the model provider can later be switched to Forgie Core without rewriting the frontend, Electron app, upload flow, audit schema, or API routes.
 
@@ -59,10 +59,30 @@ It does not import Hugging Face directly.
 ## Supported Inputs
 
 - PNG, JPG, JPEG screenshots
+- Figma screen/frame links that include a `node-id`
 - Figma-exported JSON files
 - `.fig` placeholder support
+- Optional team audit rules in a Word `.docx` document
 
-Direct `.fig` parsing is not implemented in this first version. The app returns a friendly message asking for a screenshot or Figma-exported JSON.
+Direct `.fig` parsing is not implemented in this first version. The app returns a friendly message asking for a screenshot, Figma screen link, or Figma-exported JSON.
+
+Figma links use the Figma REST API and require `FIGMA_ACCESS_TOKEN` in `.env`. The linked file must be accessible to the account that owns the token.
+
+## Team Audit Rules
+
+The audit setup includes an optional Word rules upload. Download the standard `.docx` template from the app and add one testable rule at a time using this structure:
+
+```text
+Rule ID: A11Y-001
+Category: Accessibility
+Priority: High
+Rule: Text and controls must meet WCAG contrast requirements.
+Pass criteria: Normal text reaches 4.5:1 and large text reaches 3:1.
+Failure example: Light gray body text on a white background.
+Recommendation guidance: Adjust foreground or background color tokens.
+```
+
+The backend extracts the document text and adds it to the model prompt as required team criteria. Audit response metadata indicates whether custom rules were applied.
 
 ## Install
 
@@ -90,9 +110,27 @@ Copy `.env.example` to `.env` and optionally add a Hugging Face key:
 MODEL_PROVIDER=huggingface
 HUGGINGFACE_API_KEY=your_key_here
 HUGGINGFACE_MODEL=Qwen/Qwen2.5-VL-7B-Instruct
+FIGMA_ACCESS_TOKEN=your_figma_personal_access_token
 ```
 
 Without `HUGGINGFACE_API_KEY`, the backend returns a realistic mock audit result and sets `mock_mode: true`.
+
+For a real local CPU test without an API key, install the optional local-model dependencies:
+
+```powershell
+pip install -r backend/requirements-local-transformers.txt
+```
+
+Then set `MODEL_PROVIDER=local_transformers`. The default local model is
+`HuggingFaceTB/SmolVLM2-256M-Video-Instruct`, a small vision-language model suitable
+for testing the real provider flow on CPU. It is useful for development validation,
+but its audit quality is lower than a production-grade model. Keep
+`LOCAL_TRANSFORMERS_TORCH_DTYPE=float32` when running it on CPU.
+
+The first local-model audit downloads the model checkpoint. On a CPU-only laptop,
+each screenshot audit may take around one minute. If the small model cannot return
+valid report JSON, the app preserves its real visual observations, marks
+`structured_output_valid: false`, and does not replace them with mock findings.
 
 ## Run Locally
 
@@ -158,6 +196,10 @@ Returns service status.
 
 `POST /api/audit-ui`
 
-Accepts one uploaded file as `file`, detects its input type, calls `UIAuditAgent`, and returns structured audit JSON.
+Accepts one UI source as uploaded `file` or `figma_url`, plus an optional `.docx` file as `rules_file`. It calls `UIAuditAgent` and returns structured audit JSON.
+
+`GET /api/rules-template`
+
+Downloads the standard UI audit rules Word template.
 
 The API is standalone and can later be called directly by Forgie, another service, or a different client.
