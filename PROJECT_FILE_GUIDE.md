@@ -23,10 +23,10 @@ The application has four main layers:
 Electron frontend starts
 -> frontend/src/components/ForgieConnection.jsx
 -> electron/preload.js
--> electron/sso.js starts a temporary local callback server
--> electron/sso.js opens the PwC login URL with callbackPort
+-> electron/sso.js generates a userLoginStateId
+-> electron/sso.js opens the PwC login URL with userLoginStateId
 -> PwC page shows its email sign-in popup
--> browser redirects to /provider/sso/callback with idToken or token
+-> electron/sso.js polls the token endpoint for idToken or token
 -> POST /api/forgie/session stores it in FastAPI process memory
 -> ForgieProvider sends Bearer-authenticated /chat/completions requests
 ```
@@ -73,6 +73,11 @@ Important settings:
 - `FORGIE_PROXY_URL`: base URL for the OpenAI-compatible Forgie proxy.
 - `FORGIE_MODEL`: model name sent to the proxy.
 - `FORGIE_SSO_LOGIN_URL`: browser SSO entry point used by Electron.
+- `FORGIE_SSO_MODE`: defaults to `user_login_state`; set `callback_port` for the local callback flow.
+- `FORGIE_SSO_TOKEN_URL`: endpoint Electron polls after opening the browser.
+- `FORGIE_SSO_AUTH_CHECK_URL`: validates an existing token before reuse.
+- `FORGIE_SSO_STATE_PARAM`: query parameter name, normally `userLoginStateId`.
+- `FORGIE_USER_LOGIN_STATE_ID`: optional fixed state ID. Leave empty to generate one per login.
 - `LOCAL_TRANSFORMERS_MODEL`: selects the local model.
 - `LOCAL_TRANSFORMERS_TORCH_DTYPE`: controls local model precision.
 
@@ -140,10 +145,11 @@ without giving the frontend direct Node.js access.
 
 ### `electron/sso.js`
 
-Implements the PwC browser SSO flow. It starts a local HTTP server on a dynamic
-free port, opens the configured login URL with `callbackPort=<port>`, receives
-the `/provider/sso/callback` redirect from the browser, prefers `idToken`, falls
-back to `token`, checks JWT expiry, and keeps the token only in Electron memory.
+Implements the PwC browser SSO flow. By default it generates a
+`userLoginStateId`, opens the configured login URL with that query parameter,
+polls the token endpoint, prefers `idToken`, falls back to `token`, checks JWT
+expiry, and keeps the token only in Electron memory. It also keeps a
+`callback_port` mode for the local callback-server variant.
 
 ## Backend Application
 

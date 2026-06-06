@@ -1,10 +1,19 @@
-const { ipcMain, shell } = require("electron");
+const { ipcMain, net, shell } = require("electron");
+const { randomUUID } = require("crypto");
 const http = require("http");
 
 const LOGIN_BASE_URL =
   process.env.FORGIE_SSO_LOGIN_URL ||
   "https://dev.packagepreparationprocess.mer.pwc.com/code-generation";
+const SSO_MODE = (process.env.FORGIE_SSO_MODE || "user_login_state").trim().toLowerCase();
+const TOKEN_URL = process.env.FORGIE_SSO_TOKEN_URL || `${LOGIN_BASE_URL}/api/token`;
+const AUTH_CHECK_URL =
+  process.env.FORGIE_SSO_AUTH_CHECK_URL || `${LOGIN_BASE_URL}/api/auth-check`;
+const USER_LOGIN_STATE_PARAM = process.env.FORGIE_SSO_STATE_PARAM || "userLoginStateId";
+const FIXED_USER_LOGIN_STATE_ID = process.env.FORGIE_USER_LOGIN_STATE_ID || "";
+const POLL_INTERVAL_MS = Number(process.env.FORGIE_SSO_POLL_INTERVAL_MS || 2000);
 const TIMEOUT_MS = Number(process.env.FORGIE_SSO_TIMEOUT_MS || 5 * 60 * 1000);
+const REQUEST_TIMEOUT_MS = Number(process.env.FORGIE_SSO_REQUEST_TIMEOUT_MS || 10 * 1000);
 
 let token;
 let activeServerShutdown;
@@ -29,6 +38,12 @@ function isExpired(value) {
 function buildLoginUrl(port) {
   const url = new URL(LOGIN_BASE_URL);
   url.searchParams.set("callbackPort", String(port));
+  return url.toString();
+}
+
+function buildStateUrl(baseUrl, stateId) {
+  const url = new URL(baseUrl);
+  url.searchParams.set(USER_LOGIN_STATE_PARAM, stateId);
   return url.toString();
 }
 
@@ -100,7 +115,61 @@ function startCallbackServer() {
   });
 }
 
-async function login() {
+async function checkToken(value) {
+  try {
+    const response = await net.fetch(AUTH_CHECK_URL, {
+      headers: { Authorization: `Bearer ${value}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+function sleep(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function pollForToken(stateId) {
+  const deadline = Date.now() + TIMEOUT_MS;
+  const tokenUrl = buildStateUrl(TOKEN_URL, stateId);
+
+  while (Date.now() < deadline) {
+    await sleep(POLL_INTERVAL_MS);
+
+    try {
+      const response = await net.fetch(tokenUrl, {
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      });
+      if (!response.ok) continue;
+
+      const data = await response.json().catch(() => undefined);
+      const picked = data?.idToken ?? data?.token;
+      if (typeof picked === "string" && picked) return picked;
+    } catch {
+      // Keep polling until timeout. The login page may not have finished yet.
+    }
+  }
+
+  throw new Error("SSO login timed out. No token was received within 5 minutes.");
+}
+
+async function loginWithUserState() {
+  if (token && !isExpired(token) && (await checkToken(token))) {
+    return { token, url: LOGIN_BASE_URL };
+  }
+
+  token = undefined;
+  const stateId = FIXED_USER_LOGIN_STATE_ID || randomUUID();
+  const loginUrl = buildStateUrl(LOGIN_BASE_URL, stateId);
+
+  await shell.openExternal(loginUrl);
+  token = await pollForToken(stateId);
+  return { token, url: loginUrl };
+}
+
+async function loginWithCallbackPort() {
   if (token && !isExpired(token)) return { token };
 
   token = undefined;
@@ -126,6 +195,13 @@ async function login() {
     shutdown();
     activeServerShutdown = undefined;
   }
+}
+
+async function login() {
+  if (SSO_MODE === "callback_port") {
+    return loginWithCallbackPort();
+  }
+  return loginWithUserState();
 }
 
 function setupSsoHandlers() {
