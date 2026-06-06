@@ -108,10 +108,10 @@ Run the Electron desktop app. PwC SSO starts automatically when the frontend
 loads. The sidebar button remains available to retry a failed login or disconnect.
 The app:
 
-1. Opens `https://dev.packagepreparationprocess.mer.pwc.com/code-generation` in the system browser so the PwC email sign-in popup can appear.
-2. Polls `/code-generation/api/token` every two seconds while the user completes login.
-3. Prefers the returned `idToken` and falls back to `token`.
-4. Checks an existing in-memory token through `/code-generation/api/auth-check` before reusing it.
+1. Starts a small local callback server on `127.0.0.1` using a free port.
+2. Opens `https://dev.packagepreparationprocess.mer.pwc.com/code-generation?callbackPort=<port>` in the system browser so the PwC email sign-in popup can appear.
+3. Receives the browser callback at `/provider/sso/callback`.
+4. Prefers the returned `idToken` and falls back to `token`.
 5. Keeps the returned token only in Electron and FastAPI process memory.
 6. Selects `MODEL_PROVIDER=forgie` for the running backend session.
 7. Sends audit requests to `https://dev.packagepreparationprocess.mer.pwc.com/forgie-dev/proxy/chat/completions`.
@@ -124,15 +124,13 @@ Relevant optional settings:
 FORGIE_PROXY_URL=https://dev.packagepreparationprocess.mer.pwc.com/forgie-dev/proxy
 FORGIE_MODEL=azure.gpt-5.5
 FORGIE_SSO_LOGIN_URL=https://dev.packagepreparationprocess.mer.pwc.com/code-generation
-FORGIE_SSO_TOKEN_URL=https://dev.packagepreparationprocess.mer.pwc.com/code-generation/api/token
-FORGIE_SSO_AUTH_CHECK_URL=https://dev.packagepreparationprocess.mer.pwc.com/code-generation/api/auth-check
 FORGIE_TIMEOUT_SECONDS=120
 FORGIE_AUTO_SELECT_ON_LOGIN=true
 ```
 
 Electron loads these values from the root `.env` through `electron/launch.js`.
-The login service creates and manages its own login state; the desktop app does
-not add a reusable `userLoginStateId` or hash to the URL.
+The callback port is generated automatically on every login. Do not set it by
+hand.
 
 For non-desktop development only, `FORGIE_ID_TOKEN` or `CUSTOM_LLM_API_KEY` can provide a token through the backend environment. Do not commit either value.
 

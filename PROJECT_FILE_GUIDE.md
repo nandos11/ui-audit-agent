@@ -23,10 +23,10 @@ The application has four main layers:
 Electron frontend starts
 -> frontend/src/components/ForgieConnection.jsx
 -> electron/preload.js
--> electron/sso.js automatically opens the base PwC login URL
--> the PwC page shows its email sign-in popup and manages login state
--> electron/sso.js polls /api/token while login completes
--> token endpoint returns idToken or token
+-> electron/sso.js starts a temporary local callback server
+-> electron/sso.js opens the PwC login URL with callbackPort
+-> PwC page shows its email sign-in popup
+-> browser redirects to /provider/sso/callback with idToken or token
 -> POST /api/forgie/session stores it in FastAPI process memory
 -> ForgieProvider sends Bearer-authenticated /chat/completions requests
 ```
@@ -73,8 +73,6 @@ Important settings:
 - `FORGIE_PROXY_URL`: base URL for the OpenAI-compatible Forgie proxy.
 - `FORGIE_MODEL`: model name sent to the proxy.
 - `FORGIE_SSO_LOGIN_URL`: browser SSO entry point used by Electron.
-- `FORGIE_SSO_TOKEN_URL`: endpoint Electron polls after opening the browser.
-- `FORGIE_SSO_AUTH_CHECK_URL`: validates an existing token before reuse.
 - `LOCAL_TRANSFORMERS_MODEL`: selects the local model.
 - `LOCAL_TRANSFORMERS_TORCH_DTYPE`: controls local model precision.
 
@@ -142,11 +140,10 @@ without giving the frontend direct Node.js access.
 
 ### `electron/sso.js`
 
-Implements the PwC browser SSO flow. It opens the base configured login URL so
-the page can show the PwC email sign-in popup and manage its own login state. It
-polls the deployed `/api/token` endpoint every two seconds, prefers `idToken`,
-falls back to `token`, validates reused tokens through `/api/auth-check`, checks
-JWT expiry, and keeps the token only in Electron memory.
+Implements the PwC browser SSO flow. It starts a local HTTP server on a dynamic
+free port, opens the configured login URL with `callbackPort=<port>`, receives
+the `/provider/sso/callback` redirect from the browser, prefers `idToken`, falls
+back to `token`, checks JWT expiry, and keeps the token only in Electron memory.
 
 ## Backend Application
 
